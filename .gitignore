@@ -1,0 +1,28 @@
+# Large dataset - never commit (55k+ images). Lives under include/data/ in this layout.
+/include/data/
+/data/
+
+# MLflow tracking store (runs, metrics, registered models)
+/mlruns/
+mlartifacts/
+
+# Model checkpoints - large binaries, tracked via MLflow instead of git
+*.pt
+*.pth
+
+# Python bytecode / build artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Kept (small, version-worthy): artifacts/class_names.json,
+# artifacts/split_indices.json, confusion_matrix.png, per_class_report.json

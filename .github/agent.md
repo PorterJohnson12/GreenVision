@@ -53,46 +53,48 @@ defined in [`copilot-instructions.md`](copilot-instructions.md). Specifically:
 
 Each rule names the silent failure it prevents.
 
-- **Change `IMAGENET_MEAN`, `IMAGENET_STD`, `IMAGE_SIZE`, `NUM_CLASSES`, or
-  `FEATURE_DIM`** — these are wired into pretrained weights and the data
+- **Never change `IMAGENET_MEAN`, `IMAGENET_STD`, `IMAGE_SIZE`, `NUM_CLASSES`,
+  or `FEATURE_DIM`** — these are wired into pretrained weights and the data
   pipeline. Wrong values do not error; they silently degrade accuracy.
-- **Modify the structure, path, or write order of `artifacts/class_names.json`
-  or `artifacts/split_indices.json`** — these are the inference-time contract.
-  A drift here turns the model's output neuron *N* into a *different* class name
-  at serving time, with no warning.
-- **Alter the two-phase training sequence** — Phase 1 (freeze backbone, train
-  head only, head LR 1e-3) must run before Phase 2 (unfreeze, differential LRs
-  head 1e-4 / backbone 1e-5, AdamW `weight_decay=1e-4`, `ReduceLROnPlateau`,
-  early-stop patience 3). Reordering or skipping a phase risks catastrophic
-  forgetting.
-- **Move the backbone `.eval()` call out of `train_one_epoch()`** into the
-  model constructor or anywhere it's only called once. `model.train()` at the
-  top of each epoch otherwise flips BN back to train mode and the constructor
-  call is silently undone on epoch 2.
-- **Define a separate preprocessing function in the FastAPI service** instead
-  of importing `val_tf` from the training module. Any drift between training
-  preprocessing and serving preprocessing is silent and corrupts every
+- **Never modify the structure, path, or write order of
+  `artifacts/class_names.json` or `artifacts/split_indices.json`** — these are
+  the inference-time contract. A drift here turns the model's output neuron *N*
+  into a *different* class name at serving time, with no warning.
+- **Never alter the two-phase training sequence** — Phase 1 (freeze backbone,
+  train head only, head LR 1e-3) must run before Phase 2 (partial unfreeze of
+  `features[5:]`, differential LRs head 1e-4 / backbone 1e-5, AdamW
+  `weight_decay=1e-4`, `ReduceLROnPlateau`, early-stop patience 5). Reordering or
+  skipping a phase risks catastrophic forgetting.
+- **Never move the backbone `.eval()` call out of `train_one_epoch()`** into
+  the model constructor or anywhere it's only called once. `model.train()` at
+  the top of each epoch otherwise flips BN back to train mode and the
+  constructor call is silently undone on epoch 2.
+- **Never define a separate preprocessing function in the FastAPI service**
+  instead of importing `val_tf` from the training module. Any drift between
+  training preprocessing and serving preprocessing is silent and corrupts every
   prediction.
-- **Add a `Softmax` layer to the model** — `CrossEntropyLoss` applies log-
-  softmax internally. A literal `Softmax` makes the loss compute on
-  log-softmax-of-softmax, which trains but underperforms.
-- **Remove error handling at I/O boundaries** — file load, image decode, model
-  load, artifact write. These are the only places defensive `try` is allowed;
-  removing them turns a corrupt input into a silent garbage prediction.
-- **Change the random seed (42), the 80/10/10 split ratio, or disable
+- **Never add a `Softmax` layer to the model** — `CrossEntropyLoss` applies
+  log-softmax internally. A literal `Softmax` makes the loss compute on
+  log-softmax-of-softmax, which trains but underperforms. (The serving layer's
+  0–1 confidence is a *functional* `torch.softmax` on the logits at inference,
+  not a model layer — that's expected, not a violation of this rule.)
+- **Never remove error handling at I/O boundaries** — file load, image decode,
+  model load, artifact write. These are the only places defensive `try` is
+  allowed; removing them turns a corrupt input into a silent garbage prediction.
+- **Never change the random seed (42), the 80/10/10 split ratio, or disable
   stratification.** Reproducibility for re-deriving results depends on the
   exact split file; changing the seed without regenerating
   `artifacts/split_indices.json` desynchronizes training data from the logged
   split.
-- **Set `cudnn.deterministic = True` or disable `cudnn.benchmark`** —
+- **Never set `cudnn.deterministic = True` or disable `cudnn.benchmark`** —
   documented throughput trade-off, intentional. Flip only with explicit user
   request.
-- **Switch from `model.state_dict()` persistence to whole-model pickle.**
+- **Never switch from `model.state_dict()` persistence to whole-model pickle.**
   state_dict is portable and recommended; pickled models break across torch
   versions and source-layout changes.
-- **Hardcode the index→class-name mapping** anywhere in serving code instead of
-  reading `artifacts/class_names.json`. The folder-sort order of `ImageFolder`
-  is the only correct source.
+- **Never hardcode the index→class-name mapping** anywhere in serving code
+  instead of reading `artifacts/class_names.json`. The folder-sort order of
+  `ImageFolder` is the only correct source.
 
 ---
 

@@ -18,13 +18,50 @@ doesn't matter, when color is exactly what distinguishes a nutrient deficiency
 from a fungal infection. The design is shaped by that: quiet failures are more
 dangerous than loud ones in a diagnostic tool.
 
+## Implementation deltas (W9A1, 2026-05-31)
+
+The pipeline is now built under [`include/src/greenvision/`](include/src/greenvision/)
+and verified end-to-end. Where this guide and the code differ, **the code wins**;
+these deltas were decided during W9A1 and supersede the original text wherever
+they conflict:
+
+- **39 classes, not 38.** The on-disk data is the *Plant_leave_diseases_dataset*
+  (Mendeley) `without_augmentation` variant — 55,448 images, 39 classes: the 38
+  PlantVillage classes **plus** `Background_without_leaves` (a no-leaf reject
+  class). **Wherever this guide says "38", "Linear(1280, 38)", or
+  "num_classes=38", read 39.** `EXPECTED_NUM_CLASSES=39` is derived from the
+  dataset at runtime and asserted (fails loud on mismatch).
+- **Dataset path / leakage:** load only
+  `include/data/Plant_leave_diseases_dataset_without_augmentation/` and augment on
+  the fly. The `with_augmentation` variant is never split over — augmented copies
+  of one image would leak across train/val/test and inflate val accuracy.
+- **Partial unfreeze (Phase 2):** unfreeze `features[5:]`, keep `features[:5]`
+  frozen + `.eval()`. Chosen over a full unfreeze for better field
+  generalization; `UNFREEZE_FROM_BLOCK=5` is tunable.
+- **Accuracy boosters:** `label_smoothing=0.1`; weight EMA (decay 0.999,
+  validated + shipped); tempered inverse-frequency class weights from the train
+  split only (~36× imbalance); early-stop patience 3 → **5**; Phase 2 cap 25 → **40**.
+- **MLflow:** the best model is `mlflow.pytorch.log_model`'d, registered as
+  `GreenVision`, and promoted to the **Production** stage (needs MLflow < 3; the
+  code falls back to a `production` alias on MLflow 3). A weights-only
+  `state_dict.pt` artifact is also kept.
+- **Serving confidence:** the model stays logits-only; the W10 service derives
+  its 0–1 confidence with a *functional* `torch.softmax`, not a model layer.
+- **Layout / hardware:** code is an installable package under `include/src`,
+  imported as `greenvision`. It runs in a **project venv** (`.venv`, created with
+  `--system-site-packages` and pinned to MLflow < 3 so Production *stages* work):
+  activate `.venv\Scripts\Activate.ps1`, then `python -m greenvision.train`. The
+  global interpreter keeps MLflow 3.x for other tools. Dev GPU is an RTX 4060
+  Laptop (Ada); bf16 autocast works there and on the RTX 5070 Ti (Blackwell)
+  target — the code is device-agnostic with a CUDA-OOM batch-size fallback.
+
 ## Project at a glance
 
 | Item | Value |
 |------|-------|
-| Task | 38-class plant disease/health classification from leaf images |
+| Task | 39-class plant disease/health classification from leaf images |
 | Base model | EfficientNet-B0, pre-trained on ImageNet |
-| Dataset | PlantVillage — 54,306 leaf images, 38 classes, 14 crops |
+| Dataset | Plant_leave_diseases_dataset (`without_augmentation`) — 55,448 images, 39 classes (incl. `Background_without_leaves`), 14 crops |
 | Input size | 224 × 224 × 3 |
 | Backbone feature dim | 1280 |
 | Tracking | MLflow |
@@ -38,17 +75,18 @@ prose. If the table and the prose ever disagree, the table wins.
 
 | Parameter | Phase 1 | Phase 2 | Notes |
 |---|---|---|---|
-| Backbone | frozen, BN in `.eval()` | unfrozen (full), BN in `.eval()` (tentative) | Decision 2 |
+| Backbone | frozen, BN in `.eval()` | `features[5:]` unfrozen; `features[:5]` frozen + `.eval()` | Decision 2 (partial unfreeze) |
 | Head LR | 1e-3 | 1e-4 | AdamW |
-| Backbone LR | n/a (frozen) | 1e-5 (start) | tune on Phase 2 val curve |
+| Backbone LR | n/a (frozen) | 1e-5 | tune on Phase 2 val curve |
 | Weight decay | 1e-4 | 1e-4 | AdamW decoupled |
 | Optimizer betas | (0.9, 0.999) | (0.9, 0.999) | AdamW defaults, explicit |
-| Batch size | 64 | 64 | RTX 5070 Ti, bf16 AMP |
-| Epoch budget | 5 (hard cap) | 25 (cap, early-stop) | early-stop on val_loss |
-| Early-stop patience | n/a | 3 epochs | best checkpoint kept |
+| Batch size | 64 | 64 | bf16 AMP; auto-fallback to 32 on CUDA OOM |
+| Epoch budget | 5 (hard cap) | 40 (cap, early-stop) | early-stop on val_loss |
+| Early-stop patience | n/a (val-acc plateau) | 5 epochs | best checkpoint kept |
 | LR scheduler | none | `ReduceLROnPlateau` (factor 0.5, patience 2, on val_loss) | only Phase 2 |
-| Loss | CrossEntropyLoss | CrossEntropyLoss | unweighted unless macro-F1 flags imbalance |
-| Mixed precision | bfloat16 autocast | bfloat16 autocast | Blackwell native, no GradScaler |
+| Loss | CE (weighted + smoothed) | CE (weighted + smoothed) | tempered inverse-freq weights + `label_smoothing=0.1` |
+| Weight EMA | decay 0.999 | decay 0.999 | EMA weights validated + shipped |
+| Mixed precision | bfloat16 autocast | bfloat16 autocast | no GradScaler (Ada / Blackwell) |
 | Seed | 42 | 42 | torch + numpy + random |
 
 ## Data split
@@ -120,9 +158,9 @@ internally).
 - **Phase 1 — Feature extraction.** Freeze the entire EfficientNet-B0 backbone.
   Replace `classifier[1]` with a fresh `Linear(1280, 38)`. Train only the new
   head. **Hard cap: 5 epochs.**
-- **Phase 2 — Fine-tuning.** Unfreeze the backbone (or potentially the later blocks, see
-  below) and continue training the whole network with a much smaller
-  learning rate. **Cap: 25 epochs, early-stop on val_loss with patience = 3.**
+- **Phase 2 — Fine-tuning.** Partial unfreeze: unfreeze the later backbone
+  blocks (`features[5:]`), keep the early blocks frozen, and continue training
+  with much smaller LRs. **Cap: 40 epochs, early-stop on val_loss with patience = 5.**
 
 **Reasoning:** Training from scratch wastes the ImageNet features that are
 already excellent generic edge/texture/color detectors, and 54k images, while
@@ -162,8 +200,9 @@ governed by early stopping rather than a fixed count.
 
 - **Phase 1:** every backbone parameter `requires_grad = False`; only
   `classifier` parameters trainable.
-- **Phase 2:** set backbone parameters `requires_grad = True` (full unfreeze is
-  the default plan).
+- **Phase 2:** set the later backbone blocks (`features[5:]`) `requires_grad =
+  True` — a **partial unfreeze**; the early edge/texture blocks (`features[:5]`)
+  stay frozen and in `.eval()`.
 - Backbone **BatchNorm layers stay in `.eval()` mode during Phase 1** so they
   use ImageNet running statistics rather than re-estimating from leaf batches.
 
@@ -186,12 +225,12 @@ hedged one, and a hedged answer is the one a farmer doesn't act on. The
 discipline of explicitly calling `.eval()` on the backbone during Phase 1
 exists to protect against an invisible, untraceable degradation.
 
-**Where the `.eval()` call actually lives:** `model.backbone.eval()` is called at
+**Where the `.eval()` call actually lives:** `model.features.eval()` is called at
 the top of `train_one_epoch()` (after `model.train()`), not inside `build_model()`.
 This matters because `model.train()` at the start of each epoch otherwise flips
 *every* submodule back to train mode — including the backbone's BN layers — so a
 one-time `eval()` in the constructor would be silently undone on epoch 2. The
-correct sequence per epoch is: `model.train()` → `model.backbone.eval()` →
+correct sequence per epoch is: `model.train()` → `model.features.eval()` →
 training loop.
 
 **Source:** PyTorch autograd docs; Claude research session 1.
@@ -270,11 +309,11 @@ val loss spikes after unfreezing; too low and Phase 2 barely improves on Phase 1
 import torchvision.models as models
 import torch.nn as nn
 
-def build_model(num_classes: int = 38) -> nn.Module:
+def build_model(num_classes: int = 39) -> nn.Module:
     """Load ImageNet-pretrained EfficientNet-B0 and swap the classifier head.
 
     Args:
-        num_classes: Number of output classes (38 for PlantVillage).
+        num_classes: Number of output classes (39 for this dataset).
 
     Returns:
         EfficientNet-B0 with a fresh Linear(1280, num_classes) head.
@@ -414,10 +453,11 @@ also log `class_names.json` as an MLflow artifact tied to each run (leaning yes,
 **Choice:**
 - **Detect** overfitting by tracking the train/val accuracy gap and validation
   loss every epoch.
-- **Regularize** with the existing `Dropout(0.2)` plus `weight_decay=1e-4` in
-  AdamW, plus the data augmentation from Decision 5.
+- **Regularize** with the existing `Dropout(0.2)`, `weight_decay=1e-4` (AdamW),
+  the augmentation from Decision 5, plus `label_smoothing=0.1` and a weight EMA
+  (decay 0.999, shipped) added during implementation.
 - **Stop** with early stopping on validation loss: keep the *best* checkpoint,
-  stop after the loss fails to improve for a patience window (patience = 3).
+  stop after the loss fails to improve for a patience window (patience = 5).
 - **Batch size:** 64 with bfloat16 AMP on the RTX 5070 Ti (16 GB). EfficientNet-B0
   at 224² with AdamW and bf16 fits comfortably under the VRAM budget; the actual
   peak is checked at runtime with `torch.cuda.max_memory_allocated()`. Fallback
@@ -445,8 +485,9 @@ scores well on a held-out split of the same controlled dataset.
 **Class imbalance (38-class PlantVillage):** The class folders are uneven —
 some crop-disease combos have several × more images than others. Strategy:
 
-1. Start with **unweighted** `CrossEntropyLoss`. Don't pre-emptively fix what
-   may not be broken.
+1. Use **tempered inverse-frequency class weights** (train split only) from the
+   start — the ~36× imbalance warrants proactive handling — together with
+   `label_smoothing=0.1`. *(Originally planned to start unweighted; revised in W9A1.)*
 2. Log per-class precision, recall, F1, and **macro-F1** every epoch — not just
    top-1 accuracy. Top-1 can sit at 99 % while a minority class quietly sits at
    60 %, because the minority class barely moves the average.
@@ -594,14 +635,15 @@ failure mode from passing review.
 
 1. Load PlantVillage via `ImageFolder`; run stratified 80/10/10 split.
    **Produces:** `artifacts/class_names.json`, `artifacts/split_indices.json`.
-2. Build EfficientNet-B0 via `build_model(num_classes=38)`; swap head to
-   `Linear(1280, 38)`. **Produces:** model object, untrained head.
+2. Build EfficientNet-B0 via `build_model(num_classes=39)`; swap head to
+   `Linear(1280, 39)`. **Produces:** model object, untrained head.
 3. **Phase 1** — freeze backbone, set backbone BN to `.eval()` inside the epoch
    loop, train head only, head LR = 1e-3, cap 5 epochs, log to MLflow.
    **Produces:** nested MLflow run with logged hyperparams + per-epoch metrics;
    `phase1_best.pt` at best val_loss.
-4. **Phase 2** — unfreeze backbone, differential LRs (backbone 1e-5, head 1e-4),
-   `ReduceLROnPlateau` on val_loss, early-stop patience 3, cap 25 epochs.
+4. **Phase 2** — partial unfreeze (`features[5:]`), differential LRs (backbone
+   1e-5, head 1e-4), `ReduceLROnPlateau` on val_loss, early-stop patience 5, cap
+   40 epochs.
    **Produces:** second nested MLflow run; `phase2_best.pt` at best val_loss;
    scheduler-emitted LR decays logged as the `lr_*` metrics.
 5. Run the test set **once** against the better of the two checkpoints (per the
@@ -628,30 +670,6 @@ failure mode from passing review.
    total train time becomes a constraint.
 9. Single 80/10/10 split vs. k-fold if minority-class val F1 ends up too noisy.
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 ## Sources
 
 - Tan & Le (2019), *EfficientNet: Rethinking Model Scaling for CNNs*.
@@ -667,3 +685,7 @@ failure mode from passing review.
   Disease Detection* (PlantVillage dataset origin).
 - Claude (Anthropic) — research conversations during the W8 design phase
   (see RESEARCH_LOG.md).
+
+# Potential Additions/Changes
+Multi step, revaluating what exactly we freeze and unfreeze.
+Working with a 5070Ti Blackwell, let's maximize what the model can be.

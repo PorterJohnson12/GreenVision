@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "greenvision"
+version = "0.1.0"
+description = "GreenVision - EfficientNet-B0 plant-disease classifier (training pipeline)"
+readme = "IMPLEMENTATION_GUIDE.md"
+requires-python = ">=3.10"
+
+# NOTE: torch / torchvision are intentionally NOT listed here. Their correct
+# build depends on the GPU/CUDA of the machine (cu118 for this Ada laptop,
+# cu128 for a Blackwell RTX 5070 Ti) and must be installed from the matching
+# PyTorch index URL - see requirements.txt. Listing them here would let a plain
+# `pip install -e .` pull the CPU wheel from PyPI and silently shadow the GPU build.
+dependencies = [
+    "mlflow>=2.18,<3",  # <3: MLflow 3.x removed model stages; the assignment uses the Production stage
+    "scikit-learn>=1.3",
+    "numpy>=1.26",
+    "pillow>=10.0",
+    "matplotlib>=3.8",
+]
+
+[project.optional-dependencies]
+serve = ["fastapi>=0.110", "uvicorn[standard]>=0.29", "python-multipart>=0.0.9", "streamlit>=1.33"]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+greenvision-train = "greenvision.train:main"
+
+[tool.setuptools]
+package-dir = {"" = "include/src"}
+
+[tool.setuptools.packages.find]
+where = ["include/src"]

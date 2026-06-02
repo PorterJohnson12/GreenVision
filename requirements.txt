@@ -1,0 +1,18 @@
+# GreenVision - installation
+# =============================================================================
+# Dependency versions are owned by pyproject.toml (single source of truth).
+# This file documents only the GPU-specific PyTorch step that pip cannot pick
+# automatically, then defers everything else to the package + its extras.
+#
+# STEP 1 - PyTorch, GPU-matched, installed SEPARATELY and FIRST (not from PyPI):
+#     RTX 5070 Ti (Blackwell / sm_120) -> CUDA 12.8:
+#         pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+#     RTX 4060 Laptop (Ada) dev box    -> CUDA 11.8:
+#         pip install torch==2.7.1+cu118 torchvision==0.22.1+cu118 --index-url https://download.pytorch.org/whl/cu118
+#   bf16 autocast works on both; a cu118 wheel will NOT run on a Blackwell GPU.
+#
+# STEP 2 - this line installs the package + all remaining deps (mlflow<3,
+#   scikit-learn, numpy, pillow, matplotlib, FastAPI/uvicorn/Streamlit, pytest):
+#       pip install -r requirements.txt      # (run from the repo root)
+# =============================================================================
+-e .[dev,serve]

@@ -1,0 +1,27 @@
+[
+  {
+    "true": "Tomato___Spider_mites Two-spotted_spider_mite",
+    "predicted": "Tomato___Target_Spot",
+    "count": 16
+  },
+  {
+    "true": "Corn___Northern_Leaf_Blight",
+    "predicted": "Corn___Cercospora_leaf_spot Gray_leaf_spot",
+    "count": 5
+  },
+  {
+    "true": "Corn___Common_rust",
+    "predicted": "Corn___Cercospora_leaf_spot Gray_leaf_spot",
+    "count": 4
+  },
+  {
+    "true": "Tomato___Septoria_leaf_spot",
+    "predicted": "Tomato___Leaf_Mold",
+    "count": 3
+  },
+  {
+    "true": "Corn___Cercospora_leaf_spot Gray_leaf_spot",
+    "predicted": "Corn___Northern_Leaf_Blight",
+    "count": 2
+  }
+]
