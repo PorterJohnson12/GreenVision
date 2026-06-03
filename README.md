@@ -29,30 +29,48 @@ Full instructions (incl. the GPU-matched PyTorch build): **[SETUP.md](SETUP.md)*
 # after placing the dataset at include/data/ (see SETUP.md) and installing a
 # GPU-matched torch:
 pip install -r requirements.txt          # package + all deps
-pytest tests -q                          # 16 tests
+pytest tests -q                          # 30 tests
 python -m greenvision.train              # two-phase training -> MLflow -> Production
 mlflow ui                                # view runs + the registered model
 ```
+
+## Serving (W10P1)
+
+Run the API and dashboard on separate ports (repo root, venv active):
+
+```powershell
+uvicorn greenvision.serve:app --port 8000   # FastAPI: GET /health, POST /predict
+streamlit run app/dashboard.py              # dashboard at http://localhost:8501
+```
+
+- **`greenvision.serve`** (`include/src/serve.py`) loads `models:/GreenVision/Production` + `class_names.json` once at startup; `POST /predict` takes an image upload → disease (raw + readable), confidence (0–1) + top-3, healthy/leaf flags, and a treatment from `app/treatments.json`. Bad/non-image uploads → `400`; non-leaf → the `Background` reject class.
+- **`app/dashboard.py`** (Streamlit) calls the API over HTTP — upload + preview, formatted diagnosis, confidence tier, treatment, AI disclaimer; friendly error if the API is down.
+- **Edge/offline:** `python scripts/export_onnx.py` → `artifacts/greenvision.onnx` (~6.8× faster on CPU; parity 2e-6). The target runtime must replicate `val_tf`.
+
+See **Decision 9** in [IMPLEMENTATION_GUIDE.md](IMPLEMENTATION_GUIDE.md) for the full serving design.
 
 ## Repository map
 
 ```
 GreenVision/
 ├── include/
-│   ├── src/greenvision/        # installable package  (import greenvision)
+│   ├── src/                    # the `greenvision` package — flat, no nested folder (import greenvision)
 │   │   ├── constants.py        #   single source of truth (NUM_CLASSES=39, ImageNet norm, hyperparams)
 │   │   ├── transforms.py       #   train_tf + shared val_tf  (the inference-parity contract)
 │   │   ├── data.py             #   leakage-safe stratified split, dataloaders, class weights
 │   │   ├── model.py            #   EfficientNet-B0 head swap, freeze / partial-unfreeze / BN mechanics
 │   │   ├── engine.py           #   train + validate loops, EMA, macro/min-class F1, report artifacts
-│   │   └── train.py            #   orchestrator + CLI  (python -m greenvision.train)
+│   │   ├── train.py            #   orchestrator + CLI  (python -m greenvision.train)
+│   │   ├── labels.py           #   display formatting + healthy/background helpers (serving)
+│   │   └── serve.py            #   FastAPI service  (uvicorn greenvision.serve:app)
 │   └── data/                   # dataset — gitignored, see SETUP.md
-├── app/                        # W10 serving: serve.py (FastAPI) + dashboard.py (Streamlit)
-├── tests/                      # pytest: constants, model shapes/freeze counts, val_tf determinism
+├── app/                        # dashboard.py (Streamlit) · treatments.json
+├── scripts/                    # export_onnx.py, make_samples.py, check_leakage.py
+├── tests/                      # pytest: constants, model, transforms, labels, serve
 ├── artifacts/                  # class_names.json, split_indices.json, confusion_matrix.png, per-class report
-├── docs/                       # RESEARCH_LOG, AUDIENCE_NOTES, TRAINING_REPORT, reference notebook
+├── docs/                       # RESEARCH_LOG, AUDIENCE_NOTES, TRAINING_REPORT, PRESENTATION, reference notebook
 ├── .github/                    # copilot-instructions.md, agent.md  (Copilot guardrails)
-├── IMPLEMENTATION_GUIDE.md     # design source of truth (8 decisions + W9A1 implementation deltas)
+├── IMPLEMENTATION_GUIDE.md     # design source of truth (9 decisions incl. serving + deltas)
 ├── SETUP.md  ·  CLAUDE.md      # fresh-machine setup · Claude Code notes
 └── pyproject.toml  ·  requirements.txt
 ```

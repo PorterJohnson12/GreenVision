@@ -57,7 +57,7 @@ preprocessing, train/val leakage).
 These values are wired into ImageNet-pretrained weights and the data pipeline.
 Changing them silently degrades accuracy — they do not raise errors. Lift them
 verbatim, do not paraphrase or round. They live in one module,
-[`include/src/greenvision/constants.py`](../include/src/greenvision/constants.py),
+[`include/src/constants.py`](../include/src/constants.py),
 imported everywhere (never duplicated).
 
 ```python
@@ -91,7 +91,7 @@ SEED          = 42        # split, torch, numpy, random
   - *Trust the framework inside the loop* — no defensive `try` around
     `model(x)`, `loss.backward()`, `optimizer.step()`.
 - **Logging:** standard `logging` module, not `print`.
-- **Constants live in one module** (`include/src/greenvision/constants.py`),
+- **Constants live in one module** (`include/src/constants.py`),
   imported everywhere — never duplicated.
 - **Package import:** the code is an installable package under `include/src`
   (`pip install -e .`), imported as `greenvision`. Training and the W10 serving
@@ -141,12 +141,17 @@ Lifted from `IMPLEMENTATION_GUIDE.md`; deviations require updating the guide fir
 - **Batch size:** 64, with automatic fallback to 32 on CUDA OOM (8 GB laptops).
 - **Reproducibility:** seed 42 across `random`/`numpy`/`torch`/`torch.cuda`;
   `cudnn.benchmark = True`, `cudnn.deterministic = False` (intentional).
-- **Inference parity:** `app/serve.py` (W10) imports `val_tf` from
+- **Inference parity:** `greenvision.serve` (W10) imports `val_tf` from
   `greenvision.transforms`. **Never** define a separate inference transform.
 - **Persistence + registry:** save `model.state_dict()` (weights only) as an
   artifact, **and** `mlflow.pytorch.log_model` the best model, register it as
   `GreenVision`, and promote to the **Production** stage (MLflow < 3). On MLflow 3
   the code falls back to a `production` alias (`models:/GreenVision@production`).
+- **Serving (W10P1):** `greenvision.serve` (FastAPI, in `include/src/serve.py`) loads the Production model +
+  `class_names.json` at startup; `/predict` applies `val_tf`, takes a *functional*
+  `torch.softmax` for confidence, and looks up advice in the curated, **cited**
+  `app/treatments.json` (the model classifies; the JSON advises). `app/dashboard.py`
+  (Streamlit) calls the API over HTTP. ONNX export: `scripts/export_onnx.py`.
 
 ---
 

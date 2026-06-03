@@ -20,8 +20,9 @@ dangerous than loud ones in a diagnostic tool.
 
 ## Implementation deltas (W9A1, 2026-05-31)
 
-The pipeline is now built under [`include/src/greenvision/`](include/src/greenvision/)
-and verified end-to-end. Where this guide and the code differ, **the code wins**;
+The pipeline is now built under [`include/src/`](include/src/) (the flat
+`greenvision` package) and verified end-to-end. Where this guide and the code
+differ, **the code wins**;
 these deltas were decided during W9A1 and supersede the original text wherever
 they conflict:
 
@@ -552,6 +553,67 @@ the farmer from an invisible engineering error.
 request-files docs; Claude research session 5.
 
 **Uncertainty:** Just nested-vs-separate MLflow runs.
+
+---
+
+## Decision 9 — Serving & inference (W10P1)
+
+**Choice:** a **Cloud API** (FastAPI) is the MVP; an **ONNX** export is the
+documented edge/offline path. The dashboard is a separate Streamlit app that
+calls the API over HTTP.
+
+- **Where inference happens.** Server-side FastAPI (`greenvision.serve`, [include/src/serve.py](include/src/serve.py))
+  loads `models:/GreenVision/Production` once at startup and answers `/predict`.
+  Tradeoff vs. edge: the server keeps the model private and updatable but needs
+  connectivity — wrong for a rural field. The **ONNX** export
+  ([scripts/export_onnx.py](scripts/export_onnx.py)) is the offline answer:
+  platform-independent, no Python runtime, ~**6.8× faster on CPU** here
+  (25→3.7 ms), parity max-abs-diff `2e-6`. Its catch: the target runtime must
+  re-implement `val_tf` preprocessing exactly, or predictions are silently wrong.
+- **Preprocessing parity.** `serve.py` imports `val_tf` from
+  `greenvision.transforms` — never re-defined (the inference-parity contract).
+- **Image formats.** Decode with PIL; `pillow-heif` registers HEIC; everything is
+  flattened (alpha → white) and `.convert("RGB")`'d to the 3-channel input the
+  model expects. Greenhouse/field color shifts are a *model-robustness* (OOD)
+  issue, not a format one.
+- **Class mapping.** Loaded from the `class_names.json` artifact in the
+  Production run (local `artifacts/` fallback) and inverted to idx→name — never
+  hardcoded.
+- **Model loading.** Once, in a FastAPI lifespan handler; `/health` reports it.
+  Per-request loading would cost seconds; we don't retrain during serving.
+- **Confidence.** Functional `torch.softmax` on logits (no model-layer Softmax).
+  Tiers: high ≥ 0.70 / medium / **low < 0.40 → "uncertain"**; `/predict` always
+  returns top-3 so a farmer sees alternatives when the model hedges. Label
+  smoothing (Decision 7) makes these probabilities better-calibrated.
+- **Non-leaf / bad uploads.** Corrupt/non-image → fail-loud `400` at the decode
+  boundary. Non-leaf → the `Background_without_leaves` class plus the
+  low-confidence threshold (an honest MVP; an arbitrary OOD image can still fool
+  a softmax — noted as a limitation, not solved).
+- **Treatment text.** Comes from curated, cited data
+  ([app/treatments.json](app/treatments.json)) keyed by the 39 class names — the
+  model classifies, the JSON advises — with an AI disclaimer. Never from the model.
+
+**Final architecture (end to end):**
+
+```
+include/data/  ──►  data.py (stratified 80/10/10, leakage-safe)  ──►  DataLoaders
+                                                                          │
+   transforms.py (train_tf / val_tf) ──────────────────────────────────► │
+                                                                          ▼
+            model.py (EfficientNet-B0, partial unfreeze)  ◄──►  engine.py (train/val, EMA)
+                                                                          │
+                                              train.py (two-phase) ──► MLflow runs + metrics
+                                                                          │
+                                          mlflow.pytorch.log_model ──► Registry: GreenVision @ Production
+                                                                          │
+   greenvision.serve (FastAPI: /health, /predict)  ◄── loads val_tf + class_names.json + the model
+        │  multipart upload → val_tf → softmax → top-k + app/treatments.json
+        ▼
+   app/dashboard.py (Streamlit)  ──HTTP──►  serve  (separate ports, e.g. 8000 / 8501)
+        │  upload+preview → formatted diagnosis, confidence tier, treatment, disclaimer
+        ▼
+   grower
+```
 
 ---
 

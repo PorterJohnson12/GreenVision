@@ -18,11 +18,11 @@ import os
 from pathlib import Path
 
 # --- Filesystem layout ------------------------------------------------------
-# constants.py lives at include/src/greenvision/constants.py, so:
-#   parents[2] = include/    parents[3] = repo root
+# constants.py lives flat at include/src/constants.py, so:
+#   parents[1] = include/    parents[2] = repo root
 # The dataset lives under include/data/ in this project's layout; generated
 # artifacts go to <repo root>/artifacts/.
-INCLUDE_ROOT: Path = Path(__file__).resolve().parents[2]
+INCLUDE_ROOT: Path = Path(__file__).resolve().parents[1]
 REPO_ROOT: Path = INCLUDE_ROOT.parent
 DATA_ROOT: Path = INCLUDE_ROOT / "data" / "Plant_leave_diseases_dataset_without_augmentation"
 ARTIFACTS_DIR: Path = REPO_ROOT / "artifacts"
@@ -93,6 +93,15 @@ AMP_DTYPE_STR: str = "bfloat16"             # resolved to torch.bfloat16 at runt
 MLFLOW_EXPERIMENT: str = "GreenVision"
 REGISTERED_MODEL_NAME: str = "GreenVision"
 PRODUCTION_STAGE: str = "Production"
+
+# --- Serving (W10P1) --------------------------------------------------------
+CONF_LOW: float = 0.40          # top prob below this -> "uncertain" / low-confidence
+CONF_HIGH: float = 0.70         # top prob at/above this -> high-confidence tier
+TOP_K: int = 3                  # number of alternatives /predict returns
+API_HOST: str = "127.0.0.1"
+API_PORT: int = 8000
+TREATMENTS_FILE: str = "treatments.json"   # curated; lives in app/
+ONNX_FILE: str = "greenvision.onnx"        # exported model (in artifacts/)
 
 # --- Cheap self-checks (fail loud on an obviously broken edit) --------------
 assert len(IMAGENET_MEAN) == len(IMAGENET_STD) == 3

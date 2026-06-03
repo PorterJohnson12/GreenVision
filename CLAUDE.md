@@ -17,12 +17,13 @@ Activate the venv (`.\.venv\Scripts\Activate.ps1`), then:
 - `pytest tests -q` — unit tests.
 
 ## Layout & key facts
-- **Package:** `include/src/greenvision/` (installable, import `greenvision`).
-  Entry point: `greenvision.train`.
+- **Package:** the `greenvision` package lives **flat** in `include/src/` (no
+  nested folder; pyproject maps the name to that dir). Installable, import
+  `greenvision`. Entry point: `greenvision.train`; FastAPI app: `greenvision.serve`.
 - **Dataset:** `include/data/` — large, **not in Git**; use the
   `without_augmentation` variant only (the `with_augmentation` one leaks).
 - **Constants** (`NUM_CLASSES=39`, ImageNet norm, etc.) live in one module,
-  `include/src/greenvision/constants.py` — never duplicate or change them without
+  `include/src/constants.py` — never duplicate or change them without
   updating the guide.
 - **Design source of truth:** [IMPLEMENTATION_GUIDE.md](IMPLEMENTATION_GUIDE.md)
   (see its "Implementation deltas (W9A1)" section).

@@ -6,9 +6,13 @@
 /mlruns/
 mlartifacts/
 
-# Model checkpoints - large binaries, tracked via MLflow instead of git
+# Model checkpoints / exports - large binaries, regenerable
 *.pt
 *.pth
+*.onnx
+
+# Demo images copied from the dataset (scripts/make_samples.py)
+/samples/
 
 # Python bytecode / build artifacts
 __pycache__/

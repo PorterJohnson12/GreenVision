@@ -88,7 +88,7 @@ pytest tests -q
 python -m greenvision.train --smoke
 ```
 
-Expect: GPU name printed with `bf16 True`; `16 passed`; the smoke run ending with
+Expect: GPU name printed with `bf16 True`; `30 passed`; the smoke run ending with
 a Production-stage load of shape `(1, 39)`.
 
 ## 5. Real training
@@ -100,6 +100,22 @@ mlflow ui                        # open http://127.0.0.1:5000 for curves + regis
 
 Then fill the `«FILL»` fields in [docs/TRAINING_REPORT.md](docs/TRAINING_REPORT.md)
 and grab the two MLflow screenshots (val-accuracy curve; `GreenVision` @ Production).
+
+## 6. Serving (W10P1)
+
+Run the API and dashboard in two terminals (repo root, venv active):
+
+```powershell
+# Terminal 1 - FastAPI: GET /health, POST /predict, GET /metrics
+uvicorn greenvision.serve:app --port 8000
+
+# Terminal 2 - Streamlit dashboard (auto-opens http://localhost:8501)
+streamlit run app/dashboard.py
+```
+
+Start the API first (it loads the Production model). Optional edge export:
+`python scripts/export_onnx.py`. See **Decision 9** in
+[IMPLEMENTATION_GUIDE.md](IMPLEMENTATION_GUIDE.md) for the serving design.
 
 ---
 
@@ -113,6 +129,7 @@ and grab the two MLflow screenshots (val-accuracy curve; `GreenVision` @ Product
 | `models:/GreenVision/Production` not found | You must be on **MLflow < 3** (stages). `pip show mlflow` should read 2.x; `pip install -e .` enforces the pin. |
 | `Dataset root not found ...include/data/...` | Step 2 — the dataset isn't in Git; place it at the exact path. |
 | Slow first epoch | Normal — cuDNN autotuning + weight download + dataset index build. Steady-state is much faster. |
+| Bare `uvicorn`/`streamlit`/`pytest` runs the wrong Python (e.g. `ModuleNotFoundError` for a venv-only package) | The venv shares the system site-packages, so the bare command resolves to a global shim. Prefix with the venv interpreter: `python -m uvicorn greenvision.serve:app`, `python -m streamlit run app/dashboard.py`, `python -m pytest`. |
 
 ## Why these pins
 - **cu128 torch:** RTX 5070 Ti is Blackwell (sm_120); only CUDA 12.8 builds have those kernels. bf16 autocast (no GradScaler) is used.

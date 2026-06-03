@@ -4,7 +4,7 @@ Two pipelines:
 
 * ``train_tf`` - label-preserving augmentation + ImageNet normalization.
 * ``val_tf``   - deterministic resize/crop + normalization. This is the **one**
-  preprocessing function reused at inference time; W10P1's ``app/serve.py``
+  preprocessing function reused at inference time; W10P1's ``greenvision.serve``
   imports it directly and must never re-define its own. Any drift between
   validation preprocessing and serving preprocessing is silent and corrupts
   every prediction.

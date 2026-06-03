@@ -95,6 +95,9 @@ Each rule names the silent failure it prevents.
 - **Never hardcode the index→class-name mapping** anywhere in serving code
   instead of reading `artifacts/class_names.json`. The folder-sort order of
   `ImageFolder` is the only correct source.
+- **Never ship fabricated or un-cited treatment text in `app/treatments.json`** —
+  each entry drives a real agricultural action, so it needs a real source and the
+  AI disclaimer, and the model must never generate the advice itself.
 
 ---
 
