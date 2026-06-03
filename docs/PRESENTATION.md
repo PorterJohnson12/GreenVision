@@ -4,6 +4,16 @@
 > notes** are what you say, the **Demo script** is the live walkthrough, and
 > **Q&A prep** has tight answers to the likely questions. Suggested timing in
 > brackets.
+>
+> **For the slide-maker (handoff):** turn each `### Slide N` into one slide — the
+> bullets are slide content; **Speaker notes** go in the notes field, not on the
+> slide. Target ~11 content slides + a title; keep them sparse (3–5 bullets each).
+> Insert images where flagged: the architecture diagram (Slide 3 — the ASCII
+> diagram in IMPLEMENTATION_GUIDE.md "Decision 9"), the MLflow val-accuracy curve
+> and `GreenVision @ Production` view (Slide 5), `artifacts/confusion_matrix.png`
+> (Slide 5), and a dashboard screenshot (Slide 6/7). Tone: clean,
+> technical-but-accessible — this is a graded final. Every number you need is in
+> this file.
 
 ---
 
@@ -27,8 +37,8 @@ a confidence score, *and* a treatment with a source + disclaimer.
 ### Slide 3 — Architecture  [1:15]
 - Diagram: data → training (EfficientNet-B0, two-phase) → **MLflow Registry @
   Production** → **FastAPI** `/predict` → **Streamlit** dashboard.
-- One repo, clean layers: `greenvision` package · `app/` serving · `artifacts/`
-  contracts. (Show the repo map or the Decision-9 diagram.)
+- One repo, clean layers: `greenvision` package (training **+ serving**) · `app/`
+  dashboard · `artifacts/` contracts. (Show the repo map or the Decision-9 diagram.)
 
 **Speaker notes:** Call out the two contracts that make it trustworthy: the
 *shared* `val_tf` (training == serving preprocessing) and `class_names.json`
@@ -51,7 +61,8 @@ backgrounds) and why partial wins for *this* deployment.
 - Phase 2 added +3.9 pp over Phase 1 (the gate shipped Phase 2).
 - **MLflow screenshot:** val-accuracy curve + `GreenVision @ Production`.
 - What the ~0.7% wrong is: intra-corn fungal look-alikes (Gray leaf spot ↔
-  Northern leaf blight ↔ common rust) — show the confusion matrix / top-5 pairs.
+  Northern leaf blight ↔ common rust) — the confusion matrix + top-5 pairs are
+  **live in the dashboard's 📊 Model performance tab** (shown in the demo).
 
 **Speaker notes:** Be honest that 99% is the *lab* number; the field number is
 lower (see limitations) — that maturity scores well.
@@ -72,20 +83,28 @@ lower (see limitations) — that maturity scores well.
   and we switched full→partial unfreeze. Surprise: with label smoothing, val
   *loss* kept falling after val *accuracy* plateaued, so early-stopping never
   fired — Phase 2 ran the full cap.
-- **With more time:** evaluate on real field photos (OOD) + add proper
-  out-of-distribution rejection beyond the Background class.
+- **Tested the field gap directly:** a real field photo (a leaf in a cluttered
+  garden) read as "no leaf"; background-removal preprocessing didn't rescue it —
+  confirming the gap is lighting/species/crop, not just background.
+- **With more time:** field training data + proper out-of-distribution rejection
+  beyond the Background class.
 
 ### Slide 9 — Limitations & risks  [0:45]
-- Lab dataset ≠ field conditions; softmax is overconfident on true OOD;
-  treatment text is curated/illustrative (cite + disclaimer). It's a decision
+- **Lab ≠ field:** 99% is the lab number; field photos (light / background /
+  species) are harder, and softmax is overconfident on true out-of-distribution input.
+- **Leakage checked:** a perceptual-hash scan found ~1.3% near-duplicate
+  train↔test images (a known PlantVillage trait) — sub-percent impact, so 99% is
+  real but mildly optimistic.
+- Treatment text is curated / illustrative (cited + disclaimer). It's a decision
   *aid*, not an authority.
 
 ---
 
 ## Demo script (~90s, rehearse it)
 1. **Setup (before the talk):** `python scripts/make_samples.py`; two terminals —
-   `uvicorn greenvision.serve:app --port 8000` and `streamlit run app/dashboard.py`.
-   Dashboard open, API "connected" in the sidebar.
+   `python -m uvicorn greenvision.serve:app --port 8000` and
+   `python -m streamlit run app/dashboard.py`. Dashboard open, API "connected" in
+   the sidebar.
 2. **Healthy:** upload `samples/healthy__*.jpg` → "Tomato — Healthy", high
    confidence, "no treatment needed." *(One sentence: same preprocessing as
    validation, so what it scored is what it serves.)*
@@ -98,10 +117,13 @@ lower (see limitations) — that maturity scores well.
      detected" / low confidence. *(Explain the Background class + the <40% rule.)*
 5. **(Optional) resilience:** stop the API → dashboard shows a friendly "start
    the API" message, not a stack trace.
+6. **Model performance tab:** switch to **📊 Model performance** — KPIs (99.28%
+   test acc), the confusion matrix, per-class F1, and most-confused pairs, all live
+   from the API. *(The visual answer to "what does it get wrong?")*
 
 ---
 
-## Q&A prep (the 5 likely questions)
+## Q&A prep (likely questions)
 - **"Why this fine-tuning strategy vs. the alternatives?"** Feature-extraction
   caps accuracy (backbone never adapts); full unfreeze maxes the *lab* split but
   overfits PlantVillage's uniform backgrounds and is slowest. Partial unfreeze
@@ -128,3 +150,9 @@ lower (see limitations) — that maturity scores well.
   the max softmax probability; below 0.40 we return "uncertain," and we *always*
   return the top-3 so a near-tie is visible and the user can decide or re-shoot.
   Label smoothing keeps those probabilities calibrated rather than falsely spiky.
+- **"Is 99% real / does it work in the field?"** On the lab split, yes — I even
+  ran a perceptual-hash leakage scan (~1.3% near-duplicate train↔test images,
+  sub-percent impact). But it's a *lab* number: I tested a real field photo and it
+  failed (read as "no leaf"), and background-removal preprocessing didn't rescue
+  it. Honest answer — the system is production-shaped; the model is
+  benchmark-trained and would need field data to deploy.
